@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797844626057,
+      "tag": "0000_create_pilot_submissions_and_waitlists",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798107167824,
+      "tag": "0001_allow_bidirectional_uae_india_submissions",
+      "breakpoints": true
+    }
+  ]
+}
