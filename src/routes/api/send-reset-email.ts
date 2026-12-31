@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { sendPasswordResetEmail } from "@/lib/brevo";
+import { supabase } from "@/integrations/supabase/client";
 
 async function getAdmin() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -22,19 +23,32 @@ export const sendResetEmail = createServerFn({ method: "POST" })
     const elapsed = Date.now() - lastSent;
     if (elapsed < RATE_LIMIT_MS) {
       const waitSec = Math.ceil((RATE_LIMIT_MS - elapsed) / 1000);
-      throw new Error(`Please wait ${waitSec}s before requesting another reset email.`);
+      throw new Error(`Please wait ${waitSec}s before requesting another email.`);
     }
 
-    const admin = await getAdmin();
-    const { data: linkData, error } = await admin.auth.admin.generateLink({
-      type: "recovery",
-      email,
-      options: { redirectTo: data.redirectTo },
-    });
-
-    if (error) throw new Error(error.message);
-
     rateLimitStore.set(email, Date.now());
-    await sendPasswordResetEmail(email, linkData.properties.action_link);
+
+    // Try Brevo with a real token link via service role key
+    try {
+      const admin = await getAdmin();
+      const { data: linkData, error } = await admin.auth.admin.generateLink({
+        type: "recovery",
+        email,
+        options: { redirectTo: data.redirectTo },
+      });
+      if (!error && linkData?.properties?.action_link) {
+        await sendPasswordResetEmail(email, linkData.properties.action_link);
+        return { sent: true };
+      }
+      console.warn("[sendResetEmail] generateLink failed:", error?.message);
+    } catch (e) {
+      console.warn("[sendResetEmail] generateLink exception:", e);
+    }
+
+    // Fallback: Supabase sends its own email
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: data.redirectTo,
+    });
+    if (resetError) throw new Error(resetError.message);
     return { sent: true };
   });

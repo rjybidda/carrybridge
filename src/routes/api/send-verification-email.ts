@@ -1,23 +1,21 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { sendVerificationEmail } from "@/lib/brevo";
+import { supabase } from "@/integrations/supabase/client";
 
 async function getAdmin() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
 }
 
-/** email -> last sent timestamp ms */
 const rateLimitStore = new Map<string, number>();
 const RATE_LIMIT_MS = 60_000;
 
 export const sendSignupEmail = createServerFn({ method: "POST" })
-  .validator(
-    z.object({
-      email: z.string().email(),
-      redirectTo: z.string().url(),
-    }),
-  )
+  .validator(z.object({
+    email: z.string().email(),
+    redirectTo: z.string().url(),
+  }))
   .handler(async ({ data }) => {
     const email = data.email.toLowerCase().trim();
 
@@ -28,15 +26,31 @@ export const sendSignupEmail = createServerFn({ method: "POST" })
       throw new Error(`Please wait ${waitSec}s before requesting another email.`);
     }
 
-    const admin = await getAdmin();
-    const { data: linkData, error } = await admin.auth.admin.generateLink({
+    rateLimitStore.set(email, Date.now());
+
+    // Try Brevo with a real token link via service role key
+    try {
+      const admin = await getAdmin();
+      const { data: linkData, error } = await admin.auth.admin.generateLink({
+        type: "signup",
+        email,
+        options: { redirectTo: data.redirectTo },
+      });
+      if (!error && linkData?.properties?.action_link) {
+        await sendVerificationEmail(email, linkData.properties.action_link);
+        return { sent: true };
+      }
+      console.warn("[sendSignupEmail] generateLink failed:", error?.message);
+    } catch (e) {
+      console.warn("[sendSignupEmail] generateLink exception:", e);
+    }
+
+    // Fallback: Supabase sends its own email (works without service role key)
+    const { error: resendError } = await supabase.auth.resend({
       type: "signup",
       email,
-      options: { redirectTo: data.redirectTo },
+      options: { emailRedirectTo: data.redirectTo },
     });
-    if (error) throw new Error(`Supabase generateLink error: ${error.message}`);
-
-    rateLimitStore.set(email, Date.now());
-    await sendVerificationEmail(email, linkData.properties.action_link);
+    if (resendError) throw new Error(resendError.message);
     return { sent: true };
   });
