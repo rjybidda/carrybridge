@@ -40,9 +40,10 @@ function SignupPage() {
     if (result.session) return setMessage("Account created, but email verification is turned off.");
     // Send branded verification email via Brevo
     try {
-      await sendSignupEmail({ data: { email, verifyUrl: redirect() } });
+      await sendSignupEmail({ data: { email, redirectTo: redirect() } });
     } catch (emailErr) {
       console.error("[Brevo] Failed to send verification email:", emailErr);
+      setMessage(`Email send failed: ${emailErr instanceof Error ? emailErr.message : String(emailErr)}`);
     }
     setSentTo(email);
   }
@@ -50,7 +51,7 @@ function SignupPage() {
   async function resend() {
     setBusy(true);
     try {
-      await sendSignupEmail({ data: { email: sentTo, verifyUrl: redirect() } });
+      await sendSignupEmail({ data: { email: sentTo, redirectTo: redirect() } });
       setMessage("Verification email sent again.");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Failed to resend email.");
