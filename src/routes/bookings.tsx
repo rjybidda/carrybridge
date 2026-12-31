@@ -16,6 +16,7 @@ import { SiteShell } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { advanceBooking, fetchMyBookings, type BookingRow } from "@/routes/api/bookings";
+import { fetchMyListings } from "@/routes/api/matches";
 import { formatINR, formatPilotDate } from "@/lib/carrybridge-data";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -42,6 +43,20 @@ const TRAVELER_NEXT: Record<string, { label: string; to: "accepted" | "inspected
   sealed:    null,
   delivered: null,
 };
+
+function StatusPill({ status }: { status: string }) {
+  const map: Record<string, { label: string; cls: string }> = {
+    pending_review: { label: "Under review",  cls: "bg-amber-50 text-amber-700" },
+    approved:       { label: "Approved ✓",     cls: "bg-emerald-50 text-emerald-700" },
+    rejected:       { label: "Rejected",       cls: "bg-red-50 text-red-600" },
+  };
+  const s = map[status] ?? { label: status, cls: "bg-muted text-muted-foreground" };
+  return (
+    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", s.cls)}>
+      {s.label}
+    </span>
+  );
+}
 
 function StatusBadge({ status }: { status: string }) {
   const meta = STATUS_META[status] ?? STATUS_META["requested"]!;
@@ -179,6 +194,8 @@ function BookingsPage() {
   const navigate = useNavigate();
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [userId, setUserId] = useState("");
+  const [myTravelerListings, setMyTravelerListings] = useState<any[]>([]);
+  const [myParcelRequests, setMyParcelRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
@@ -187,9 +204,14 @@ function BookingsPage() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { setSignedIn(false); setLoading(false); return; }
-      const result = await fetchMyBookings({ data: { token: session.access_token } });
+      const [result, listings] = await Promise.all([
+        fetchMyBookings({ data: { token: session.access_token } }),
+        fetchMyListings({ data: { token: session.access_token } }),
+      ]);
       setBookings(result.bookings);
       setUserId(result.userId);
+      setMyTravelerListings(listings.travelers);
+      setMyParcelRequests(listings.parcels);
       setSignedIn(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
@@ -240,6 +262,108 @@ function BookingsPage() {
           <div className="flex justify-center py-20">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
           </div>
+        )}
+
+        {!loading && (myTravelerListings.length > 0 || myParcelRequests.length > 0) && (
+          <section className="mt-8">
+            <h2 className="mb-3 text-sm font-bold uppercase tracking-[0.1em] text-muted-foreground">
+              My submissions
+            </h2>
+            <div className="overflow-x-auto rounded-2xl border bg-card shadow-card">
+              <table className="w-full min-w-[520px] text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/50 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+                    <th className="px-4 py-3 text-left">Type</th>
+                    <th className="px-4 py-3 text-left">Route</th>
+                    <th className="px-4 py-3 text-left">Date</th>
+                    <th className="px-4 py-3 text-right">Weight</th>
+                    <th className="px-4 py-3 text-left">Admin status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {myTravelerListings.map((r, i) => (
+                    <tr key={r.id} className={cn("border-b last:border-0", i % 2 === 1 && "bg-muted/20")}>
+                      <td className="px-4 py-3">
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">Traveler listing</span>
+                      </td>
+                      <td className="px-4 py-3 font-semibold">{r.origin} → {r.destination}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{formatPilotDate(r.departure_date)}</td>
+                      <td className="px-4 py-3 text-right font-semibold">{r.available_weight_kg} kg</td>
+                      <td className="px-4 py-3">
+                        <StatusPill status={r.status} />
+                      </td>
+                    </tr>
+                  ))}
+                  {myParcelRequests.map((r, i) => (
+                    <tr key={r.id} className={cn("border-b last:border-0", (myTravelerListings.length + i) % 2 === 1 && "bg-muted/20")}>
+                      <td className="px-4 py-3">
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Parcel request</span>
+                      </td>
+                      <td className="px-4 py-3 font-semibold">{r.origin} → {r.destination}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{formatPilotDate(r.travel_start)}</td>
+                      <td className="px-4 py-3 text-right font-semibold">{r.weight_kg} kg</td>
+                      <td className="px-4 py-3">
+                        <StatusPill status={r.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {!loading && bookings.length > 0 && (
+          <section className="mt-8 overflow-x-auto rounded-2xl border bg-card shadow-card">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="border-b bg-muted/50 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+                  <th className="px-4 py-3 text-left">Ref</th>
+                  <th className="px-4 py-3 text-left">Route</th>
+                  <th className="px-4 py-3 text-left">Date</th>
+                  <th className="px-4 py-3 text-right">Weight</th>
+                  <th className="px-4 py-3 text-left">Role</th>
+                  <th className="px-4 py-3 text-left">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bookings.map((b, i) => {
+                  const isTraveler = b.traveler_id === userId;
+                  const meta = STATUS_META[b.status] ?? STATUS_META["requested"]!;
+                  const Icon = meta.icon;
+                  return (
+                    <tr key={b.id} className={cn("border-b last:border-0", i % 2 === 1 && "bg-muted/20")}>
+                      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                        CB-{b.id.slice(0, 8).toUpperCase()}
+                      </td>
+                      <td className="px-4 py-3 font-semibold">
+                        {b.parcel_requests?.origin ?? "—"} → {b.parcel_requests?.destination ?? "—"}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {b.traveler_listings?.departure_date
+                          ? formatPilotDate(b.traveler_listings.departure_date)
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold">{b.weight_kg} kg</td>
+                      <td className="px-4 py-3">
+                        <span className={cn(
+                          "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                          isTraveler ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"
+                        )}>
+                          {isTraveler ? "Traveler" : "Sender"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={cn("flex items-center gap-1 text-xs font-semibold", meta.color)}>
+                          <Icon className="size-3" /> {meta.label}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
         )}
 
         {!loading && bookings.length === 0 && (
