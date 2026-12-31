@@ -19,7 +19,7 @@ function ForgotPasswordPage() {
       await sendResetEmail({
         data: {
           email,
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo: `${typeof window !== 'undefined' ? window.location.origin : 'https://carrybridge.in'}/reset-password`,
         },
       });
       setMessage("If that email has an account, a reset link is on its way. Check your spam folder too.");

@@ -12,7 +12,7 @@ function SignupPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  const redirect = () => `${window.location.origin}/verify-email`;
+  const redirect = () => `${typeof window !== 'undefined' ? window.location.origin : 'https://carrybridge.in'}/verify-email`;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
